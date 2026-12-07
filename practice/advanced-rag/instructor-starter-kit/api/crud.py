@@ -1,5 +1,6 @@
 ﻿import os
 import secrets
+import logging
 import psycopg
 
 from pathlib import Path
@@ -7,6 +8,9 @@ from dotenv import load_dotenv
 from fastapi import APIRouter, HTTPException, Header
 from pydantic import BaseModel, Field
 from psycopg import sql
+
+# Logger
+logger = logging.getLogger(__name__)
 
 # Environment variables
 load_dotenv(Path(__file__).resolve().parents[1] / ".env")
@@ -20,6 +24,16 @@ router = APIRouter(
 
 class CrudBody(BaseModel):
     content: str = Field(min_length=1, max_length=1000)
+
+
+# Safe diagnostic logging
+def log_error(stage: str, exc: Exception):
+    logger.error(
+        "CRUD ERROR: stage=%s, type=%s, sqlstate=%s",
+        stage,
+        type(exc).__name__,
+        getattr(exc, "sqlstate", None)
+    )
 
 
 # CRUD authorization
@@ -44,15 +58,20 @@ def get_connection():
     if os.getenv("CRUD_ENABLED") != "1":
         raise HTTPException(403, "CRUD is disabled")
 
-    conn = psycopg.connect(
-        host=os.environ["DB_HOST"],
-        port=int(os.environ["DB_PORT"]),
-        dbname=os.environ["DB_NAME"],
-        user=os.environ["DB_USER"],
-        password=os.environ["DB_PASSWORD"],
-        sslmode=os.environ["DB_SSLMODE"],
-        connect_timeout=10
-    )
+    try:
+        conn = psycopg.connect(
+            host=os.environ["DB_HOST"],
+            port=int(os.environ["DB_PORT"]),
+            dbname=os.environ["DB_NAME"],
+            user=os.environ["DB_USER"],
+            password=os.environ["DB_PASSWORD"],
+            sslmode=os.environ["DB_SSLMODE"],
+            connect_timeout=10
+        )
+
+    except Exception as exc:
+        log_error("DB_CONNECT", exc)
+        raise
 
     try:
         with conn.cursor() as cur:
@@ -66,14 +85,19 @@ def get_connection():
             expected_schema = os.environ["DB_SCHEMA"]
 
             if db_user != expected_user:
-                raise HTTPException(403, "DB account mismatch")
+                raise HTTPException(
+                    403, "DB account mismatch"
+                )
 
             if db_schema != expected_schema:
-                raise HTTPException(403, "DB schema mismatch")
+                raise HTTPException(
+                    403, "DB schema mismatch"
+                )
 
         return conn
 
-    except Exception:
+    except Exception as exc:
+        log_error("DB_ACCOUNT_SCHEMA_CHECK", exc)
         conn.close()
         raise
 
@@ -96,8 +120,13 @@ def crud_health(
     except HTTPException:
         raise
 
-    except Exception:
-        raise HTTPException(503, "Database connection failed")
+    except Exception as exc:
+        log_error("HEALTH", exc)
+
+        raise HTTPException(
+            503,
+            "Database connection failed"
+        )
 
 
 # CREATE API
@@ -140,5 +169,10 @@ def create_item(
     except HTTPException:
         raise
 
-    except Exception:
-        raise HTTPException(503, "Data creation failed")
+    except Exception as exc:
+        log_error("CREATE", exc)
+
+        raise HTTPException(
+            503,
+            "Data creation failed"
+        )
