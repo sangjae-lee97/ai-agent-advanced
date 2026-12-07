@@ -7,3 +7,9 @@ __pycache__/
 node_modules/
 dist/
 .vercel/
+
+# Local database test scripts
+/db_connection_test.py
+/db_crud_test.py
+/db_env_test.py
+/db_vector_test.py
