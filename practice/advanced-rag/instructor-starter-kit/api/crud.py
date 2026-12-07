@@ -1,33 +1,25 @@
-﻿import os
+﻿
+import os
 import secrets
 import logging
 import psycopg
 
 from pathlib import Path
 from dotenv import load_dotenv
-from fastapi import APIRouter, HTTPException, Header
+from fastapi import APIRouter, HTTPException, Header, Depends, Response
 from pydantic import BaseModel, Field
 from psycopg import sql
 
-# Logger
 logger = logging.getLogger(__name__)
 
-# Environment variables
 load_dotenv(Path(__file__).resolve().parents[1] / ".env")
-
-# CRUD Router
-router = APIRouter(
-    prefix="/api/crud",
-    tags=["CRUD"]
-)
-
-
-class CrudBody(BaseModel):
-    content: str = Field(min_length=1, max_length=1000)
 
 
 # Safe diagnostic logging
 def log_error(stage: str, exc: Exception):
+    if os.getenv("CRUD_DEBUG", "0") != "1":
+        return
+
     logger.error(
         "CRUD ERROR: stage=%s, type=%s, sqlstate=%s",
         stage,
@@ -36,8 +28,10 @@ def log_error(stage: str, exc: Exception):
     )
 
 
-# CRUD authorization
-def check_authorization(authorization: str):
+# Authorization
+def check_authorization(
+    authorization: str = Header(default="")
+):
     if os.getenv("CRUD_ENABLED") != "1":
         raise HTTPException(403, "CRUD is disabled")
 
@@ -48,9 +42,20 @@ def check_authorization(authorization: str):
         ("Bearer " + token).encode("utf-8")
     ):
         raise HTTPException(
-            403,
-            "Unauthorized CRUD request"
+            403, "Unauthorized CRUD request"
         )
+
+
+# Apply authorization to all CRUD endpoints
+router = APIRouter(
+    prefix="/api/crud",
+    tags=["CRUD"],
+    dependencies=[Depends(check_authorization)]
+)
+
+
+class CrudBody(BaseModel):
+    content: str = Field(min_length=1, max_length=1000)
 
 
 # Supabase PostgreSQL connection
@@ -68,7 +73,6 @@ def get_connection():
             sslmode=os.environ["DB_SSLMODE"],
             connect_timeout=10
         )
-
     except Exception as exc:
         log_error("DB_CONNECT", exc)
         raise
@@ -85,14 +89,10 @@ def get_connection():
             expected_schema = os.environ["DB_SCHEMA"]
 
             if db_user != expected_user:
-                raise HTTPException(
-                    403, "DB account mismatch"
-                )
+                raise HTTPException(403, "DB account mismatch")
 
             if db_schema != expected_schema:
-                raise HTTPException(
-                    403, "DB schema mismatch"
-                )
+                raise HTTPException(403, "DB schema mismatch")
 
         return conn
 
@@ -102,77 +102,174 @@ def get_connection():
         raise
 
 
-# Health API
+# Personal schema table
+def get_table():
+    return sql.Identifier(
+        os.environ["DB_SCHEMA"],
+        "crud_test"
+    )
+
+
+def serialize_row(row):
+    return {
+        "id": row[0],
+        "content": row[1],
+        "created_at": row[2]
+    }
+
+
+# HEALTH API
 @router.get("/health")
-def crud_health(
-    authorization: str = Header(default="")
-):
-    check_authorization(authorization)
+def crud_health(response: Response):
+    response.headers["Cache-Control"] = "no-store"
 
     try:
-        with get_connection() as conn:
-            return {
-                "status": "ok",
-                "module": "crud",
-                "database_connected": True
-            }
+        with get_connection():
+            pass
+
+        return {
+            "status": "ok",
+            "module": "crud",
+            "database_connected": True
+        }
 
     except HTTPException:
         raise
 
     except Exception as exc:
         log_error("HEALTH", exc)
-
-        raise HTTPException(
-            503,
-            "Database connection failed"
-        )
+        raise HTTPException(503, "Database connection failed")
 
 
-# CREATE API
+# CREATE - INSERT
 @router.post("", status_code=201)
-def create_item(
-    body: CrudBody,
-    authorization: str = Header(default="")
-):
-    check_authorization(authorization)
-
+def create_item(body: CrudBody):
     try:
         with get_connection() as conn:
             with conn.cursor() as cur:
-                table = sql.Identifier(
-                    os.environ["DB_SCHEMA"],
-                    "crud_test"
-                )
-
                 cur.execute(
                     sql.SQL("""
                         INSERT INTO {} (content)
                         VALUES (%s)
                         RETURNING id, content, created_at
-                    """).format(table),
+                    """).format(get_table()),
                     (body.content,)
                 )
 
                 row = cur.fetchone()
 
-            conn.commit()
-
-            return {
-                "status": "success",
-                "operation": "CREATE",
-                "id": row[0],
-                "content": row[1],
-                "created_at": row[2]
-            }
+        return {
+            "status": "success",
+            "operation": "CREATE",
+            **serialize_row(row)
+        }
 
     except HTTPException:
         raise
 
     except Exception as exc:
         log_error("CREATE", exc)
+        raise HTTPException(503, "Data creation failed")
 
-        raise HTTPException(
-            503,
-            "Data creation failed"
-        )
+
+# READ - SELECT
+@router.get("")
+def read_items(response: Response):
+    response.headers["Cache-Control"] = "no-store"
+
+    try:
+        with get_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    sql.SQL("""
+                        SELECT id, content, created_at
+                        FROM {}
+                        ORDER BY id DESC
+                        LIMIT 100
+                    """).format(get_table())
+                )
+
+                rows = cur.fetchall()
+
+        return {
+            "status": "success",
+            "operation": "READ",
+            "count": len(rows),
+            "items": [serialize_row(row) for row in rows]
+        }
+
+    except HTTPException:
+        raise
+
+    except Exception as exc:
+        log_error("READ", exc)
+        raise HTTPException(503, "Data retrieval failed")
+
+
+# UPDATE
+@router.put("/{item_id}")
+def update_item(item_id: int, body: CrudBody):
+    try:
+        with get_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    sql.SQL("""
+                        UPDATE {}
+                        SET content = %s
+                        WHERE id = %s
+                        RETURNING id, content, created_at
+                    """).format(get_table()),
+                    (body.content, item_id)
+                )
+
+                row = cur.fetchone()
+
+                if row is None:
+                    raise HTTPException(404, "Item not found")
+
+        return {
+            "status": "success",
+            "operation": "UPDATE",
+            **serialize_row(row)
+        }
+
+    except HTTPException:
+        raise
+
+    except Exception as exc:
+        log_error("UPDATE", exc)
+        raise HTTPException(503, "Data update failed")
+
+
+# DELETE
+@router.delete("/{item_id}")
+def delete_item(item_id: int):
+    try:
+        with get_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    sql.SQL("""
+                        DELETE FROM {}
+                        WHERE id = %s
+                        RETURNING id
+                    """).format(get_table()),
+                    (item_id,)
+                )
+
+                row = cur.fetchone()
+
+                if row is None:
+                    raise HTTPException(404, "Item not found")
+
+        return {
+            "status": "success",
+            "operation": "DELETE",
+            "id": row[0]
+        }
+
+    except HTTPException:
+        raise
+
+    except Exception as exc:
+        log_error("DELETE", exc)
+        raise HTTPException(503, "Data deletion failed")
