@@ -1,4 +1,4 @@
-﻿import CrudPanel from './CrudPanel.jsx';
+import CrudPanel from './CrudPanel.jsx';
 import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
@@ -251,12 +251,93 @@ function AgentPanel() {
   );
 }
 
+import './safety.css';
+
+const navigation = [
+  ['query', '질의응답', '01', 'Knowledge search'],
+  ['agent', 'Agent 워크플로', '02', 'Agent workflow'],
+  ['documents', '문서 등록', '03', 'Document intake'],
+  ['data', '데이터 관리', '04', 'Database tools'],
+];
+
+// Render a deliberately small Markdown subset as React text, never raw HTML.
+function inlineMarkdown(text) {
+  return text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((part, i) =>
+    part.startsWith('**') && part.endsWith('**') ? <strong key={i}>{part.slice(2, -2)}</strong> :
+    part.startsWith('`') && part.endsWith('`') ? <code key={i}>{part.slice(1, -1)}</code> : part);
+}
+function MarkdownAnswer({ text }) {
+  const blocks = [];
+  let list = null;
+  function flush() { if (list) { blocks.push(list); list = null; } }
+  for (const line of text.split(/\r?\n/)) {
+    const bullet = /^\s*[-*+]\s+(.+)$/.exec(line);
+    const numbered = /^\s*(\d+)[.)]\s+(.+)$/.exec(line);
+    if (bullet || numbered) {
+      const type = bullet ? 'ul' : 'ol';
+      if (!list || list.type !== type) { flush(); list = { type, items: [], start: numbered ? Number(numbered[1]) : undefined }; }
+      list.items.push(bullet ? bullet[1] : numbered[2]);
+    } else {
+      flush();
+      const heading = /^#{1,6}\s+(.+)$/.exec(line);
+      if (line.trim()) blocks.push({type: heading ? 'heading' : 'p', text: heading ? heading[1] : line});
+    }
+  }
+  flush();
+  return <div className="answer-text">{blocks.map((block, i) => {
+    if (block.type === 'ul' || block.type === 'ol') {
+      const Tag = block.type;
+      return <Tag key={i} start={block.start}>{block.items.map((item,j) => <li key={j}>{inlineMarkdown(item)}</li>)}</Tag>;
+    }
+    return block.type === 'heading' ? <h4 key={i}>{inlineMarkdown(block.text)}</h4> : <p key={i}>{inlineMarkdown(block.text)}</p>;
+  })}</div>;
+}
+function NavIcon({ id }) {
+  const paths = {
+    query: <><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></>,
+    agent: <><rect x="9" y="2" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="16" y="16" width="6" height="6" rx="1"/><path d="M12 8v4M5 16v-4h14v4"/></>,
+    documents: <><path d="M14 2H5v20h14V7zM14 2v5h5M8 12h8M8 16h8"/></>,
+    data: <><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0"/></>,
+  };
+  return <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[id]}</svg>;
+}
+
+// Search candidates are retrieved evidence, not verified citations.
+function SearchCandidates({ sources }) {
+  const candidates = Array.isArray(sources) ? sources : [];
+  return (
+    <div aria-label="검색 후보 문서">
+      <h3>검색 후보 문서 ({candidates.length}개)</h3>
+      <p className="muted">검색된 후보이며 답변의 검증된 인용이나 원본 PDF 링크가 아닙니다.</p>
+      {candidates.length === 0 ? (
+        <p id="source-empty" className="muted">검색 후보가 없습니다.</p>
+      ) : (
+        <ol id="source-list" className="candidate-list">
+          {candidates.map((source, i) => (
+            <li key={`${source.id ?? 'candidate'}-${i}`}>
+              <strong>{i + 1}. {source.source ?? '문서명 미제공'}</strong>
+              <div className="candidate-meta">
+                PDF 페이지: {source.page ?? '미제공'}
+                {typeof source.similarity === 'number' && Number.isFinite(source.similarity)
+                  ? ` · 코사인 유사도: ${source.similarity.toFixed(4)}` : ''}
+              </div>
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
+  );
+}
+
 function App() {
   const [question, setQuestion] = useState('');
   const [live, setLive] = useState(false);
   const [token, setToken] = useState('');
   const [result, setResult] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [active, setActive] = useState('query');
+  const [collapsed, setCollapsed] = useState(null);
+  React.useEffect(() => { document.title = 'SAFETY / LAB — 산업안전 AI'; const link = document.querySelector('link[rel="icon"]') || document.createElement('link'); link.rel = 'icon'; link.href = new URL('./safety-icon.svg', import.meta.url).href; document.head.appendChild(link); }, []);
 
   async function ask(e) {
     e.preventDefault();
@@ -269,21 +350,45 @@ function App() {
   }
 
   return (
-    <main style={{ maxWidth: 720, margin: '40px auto', padding: 24, fontFamily: 'system-ui' }}>
-      <h1>산업안전 AI — 강사용 PoC</h1>
-      <p>교육용 파일럿 · 현장 안전 판단을 대체하지 않습니다.</p>
+    <div className={`safety-app ${collapsed === true ? 'is-collapsed' : collapsed === false ? 'is-expanded' : 'auto-sidebar'}`}>
+      <aside className="sidebar">
+        <div className="brand"><span className="brand-mark" aria-hidden="true">S</span><div><strong>SAFETY / LAB</strong><small>Knowledge workspace</small></div></div>
+        <button type="button" className="sidebar-toggle" aria-label="사이드바 접기 또는 펼치기" title="사이드바 접기 또는 펼치기" onClick={() => setCollapsed(value => value === null ? !window.matchMedia('(max-width: 1100px)').matches : !value)}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg><span>사이드바 전환</span></button>
+        <div className="nav-label">WORKSPACE</div>
+        <nav aria-label="주 메뉴">{navigation.map(([id, label, number, en]) => (
+          <button key={id} className={'nav-item ' + (active === id ? 'selected' : '')} aria-current={active === id ? 'page' : undefined} title={label} aria-label={label} onClick={() => setActive(id)}><NavIcon id={id}/><span className="nav-copy">{label}<small>{en}</small></span></button>
+        ))}</nav>
+        <div className="sidebar-foot"><span>AX · CHAPTER 01</span><p>산업안전 RAG 교육용 파일럿</p></div>
+      </aside>
+      <main className="workspace">
+        <div className="topbar"><span>Workspace <span className="slash">/</span> {navigation.find(n => n[0] === active)?.[1]}</span><span className="workspace-tag">EDUCATION</span></div>
+        <header className="hero">
+          <div className="eyebrow">SAFETY INTELLIGENCE / 01</div>
+          <h1>안전의 근거를 찾다<span>.</span></h1>
+          <p>산업안전 문서를 기반으로 검색하고, 답변의 근거를 확인하세요.</p>
+          <div className="safety-notice">교육용 파일럿 · 현장 안전 판단을 대체하지 않습니다.</div>
+        </header>
+        <div className="workspace-grid" hidden={active !== 'query'}>
+        <div className="query-card">
+      <div className="query-heading">
+        <h2>산업안전 질의응답</h2>
+        <span className="mode-label">{live ? 'LIVE' : 'MOCK'}</span>
+      </div>
+      <p className="muted">질문을 입력하면 검색 후보와 응답을 함께 확인할 수 있습니다.</p>
       <form onSubmit={ask}>
-        <textarea required maxLength={1000} value={question} onChange={(e) => setQuestion(e.target.value)} style={{ width: '100%' }} />
+        <label className="field-label" htmlFor="rag-question">질문</label>
+        <textarea id="rag-question" aria-label="산업안전 질문" placeholder="산업안전 관련 질문을 입력하세요." required maxLength={1000} value={question} onChange={(e) => setQuestion(e.target.value)} style={{ width: '100%' }} />
         <p>
           <label>
             <input type="checkbox" checked={live} onChange={(e) => setLive(e.target.checked)} /> LIVE (승인된 환경만)
           </label>
         </p>
         {live && <input type="password" placeholder="PoC token" value={token} onChange={(e) => setToken(e.target.value)} />}
-        <button disabled={busy}>{busy ? '실행 중' : '질문'}</button>
+        <div className="form-actions"><span className="muted">{question.length} / 1000</span><button disabled={busy}>{busy ? <><span className="loading-spinner" aria-hidden="true"/> 실행 중</> : <>질문 <span aria-hidden="true">↗</span></>}</button></div>
       </form>
+      {busy && <p className="loading-message" role="status">질문을 처리하고 있습니다…</p>}
       {result && (
-        <section>
+        <section aria-busy={busy}>
           <p id="status" role="status" data-kind={result.kind} data-http-status={result.status ?? ''}
              style={{ fontWeight: 600, color: result.ok ? '#14532d' : '#991b1b' }}>
             {statusLine(result)}
@@ -297,13 +402,30 @@ function App() {
               ))}
             </p>
           )}
-          {result.body !== null && <pre id="body" style={{ whiteSpace: 'pre-wrap' }}>{JSON.stringify(result.body, null, 2)}</pre>}
+          {result.ok && typeof result.body?.answer === 'string' && (
+            <div>
+              <h3>답변</h3>
+              <MarkdownAnswer text={result.body.answer}/>
+              <SearchCandidates sources={result.body.sources} />
+            </div>
+          )}
+          {result.body !== null && <details className="raw-response"><summary>API 응답 JSON</summary><pre id="body" style={{ whiteSpace: 'pre-wrap' }}>{JSON.stringify(result.body, null, 2)}</pre></details>}
         </section>
       )}
-      <AgentPanel />
-      <DocumentRegistration />
-      <CrudPanel />
-    </main>
+      </div>
+        <aside className="context-card">
+          <div className="eyebrow">RETRIEVAL CONTEXT</div><h2>검색 워크플로</h2>
+          <ol className="pipeline"><li><span>01</span><div><strong>질문 분류</strong><small>규칙 기반 라우팅</small></div></li><li><span>02</span><div><strong>근거 검색</strong><small>PostgreSQL · pgvector</small></div></li><li><span>03</span><div><strong>답변 생성</strong><small>검색 문서 기반 응답</small></div></li></ol>
+          <div className="context-note"><strong>실행 모드 안내</strong><p>MOCK은 외부 모델을 호출하지 않습니다. LIVE는 승인된 로컬 환경에서만 사용하세요.</p></div>
+          <div className="eyebrow">LAST RESPONSE</div><dl className="metrics"><div><dt>모드</dt><dd>{result?.body?.mode ?? '—'}</dd></div><div><dt>검색 후보</dt><dd>{Array.isArray(result?.body?.sources) ? result.body.sources.length : '—'}</dd></div><div><dt>임베딩 호출</dt><dd>{result?.body?.usage?.embedding_calls ?? '—'}</dd></div><div><dt>LLM 호출</dt><dd>{result?.body?.usage?.llm_calls ?? '—'}</dd></div></dl>
+        </aside>
+        </div>
+        <div className="tool-pane" hidden={active !== 'agent'}><AgentPanel /></div>
+        <div className="tool-pane" hidden={active !== 'documents'}><DocumentRegistration /></div>
+        <div className="tool-pane" hidden={active !== 'data'}><CrudPanel /></div>
+        <footer className="footer">SAFETY / LAB <span>Chapter 01 · Educational prototype</span></footer>
+      </main>
+    </div>
   );
 }
 

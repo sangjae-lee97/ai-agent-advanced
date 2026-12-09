@@ -2,7 +2,7 @@
 
 Order (enforced; nothing external happens before step 9):
  1 validate file  2 sha256  3 parse all pages  4 page quality  5 parser choice/fallback
- 6 final gate  7 chunk  8 chunk quality  9 embed  10 Supabase upsert  11 report
+ 6 final gate  7 chunk  8 chunk quality  9 embed  10 database upsert  11 report
 
 Parsers: AUTO = pypdf, then pypdfium2 if pypdf is not PASS.
 WARN blocks unless --allow-warn; FAIL always blocks (no flag overrides it).
@@ -141,6 +141,23 @@ def run(pdf: Path, *, approved: bool, dry_run: bool = False, strategy: str = "au
     if not approved:
         rep.message = "--approved is required for a real load"
         return 2, rep
+    # Injected HTTP transports and factories are offline/test paths.
+    # They must never select the real PostgreSQL backend via .env.
+    postgres_backend = False
+    if http_transport is None and db_factory is default_db and embedder_factory is default_embedder:
+        try:
+            from api.rag_db import db_backend, get_connection, get_table, upsert_chunks
+            postgres_backend = db_backend() == "postgres"
+            if postgres_backend:
+                from psycopg import sql
+                rep.stage = "db_preflight"
+                with get_connection() as conn:
+                    with conn.cursor() as cur:
+                        cur.execute(sql.SQL("SELECT 1 FROM {} LIMIT 0").format(get_table()))
+        except Exception as exc:
+            rep.status, rep.error = FAIL, classify_error(exc)
+            rep.message = "DB configuration/preflight failed; no embedding or DB write performed"
+            return 4, rep
     rep.stage = "embed"
     emb_counter, db_counter = HttpCounter(), HttpCounter()
     if embedder_factory is default_embedder:                                # 9
@@ -149,11 +166,17 @@ def run(pdf: Path, *, approved: bool, dry_run: bool = False, strategy: str = "au
         dim = embedding_dim if embedding_dim is not None else EMBEDDING_DIM
     else:
         model, dim = embedder_factory(), embedding_dim
-    if db_factory is default_db:
-        db = default_db(client=http_client(db_counter, http_transport))
-        rep.db_http_requests = 0
+    if postgres_backend:
+        store = upsert_chunks
+        # Direct SQL does not use HTTP; db_writes counts attempted batches.
+        rep.db_http_requests = None
     else:
-        db = db_factory()
+        if db_factory is default_db:
+            db = default_db(client=http_client(db_counter, http_transport))
+            rep.db_http_requests = 0
+        else:
+            db = db_factory()
+        store = lambda batch: db.table("poc_chunks").upsert(batch).execute()
 
     def counts():
         if rep.embedding_http_requests is not None:
@@ -162,7 +185,7 @@ def run(pdf: Path, *, approved: bool, dry_run: bool = False, strategy: str = "au
             rep.db_http_requests = db_counter.requests
 
     code = embed_and_store(rows, model.embed_documents,                     # 9-10
-                           lambda batch: db.table("poc_chunks").upsert(batch).execute(),
+                           store,
                            dim=dim, progress=rep, batch=BATCH, on_error=counts)
     if code:
         return code, rep
