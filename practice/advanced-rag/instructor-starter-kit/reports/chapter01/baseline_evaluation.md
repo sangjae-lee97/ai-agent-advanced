@@ -533,3 +533,57 @@ Agent, PDF 등록 및 CRUD 메뉴의 실제 기능 실행은 별도로 검증하
 - 실제로 검증하지 않은 결과를 PASS로 기록하지 않는다.
 
 최종 로컬 검증은 완료했으며 공식 개발셋 평가 및 일부 공통 문서 확보는 보류 상태다. 배포 결과는 실제 Vercel Preview 검증 이후 추가 기록한다.
+
+## 15. 최종 GitHub 및 Vercel 배포 검증
+
+- 검증 일자: 2026-12-09
+- 개인 브랜치: chapter01/sangjae-safety-rag
+- Preview 검증 대상 Commit SHA: 142b9d5
+- 변경 파일: 10개
+- 변경 규모: 1,423줄 추가 / 25줄 삭제
+
+| 검증 항목 | 실제 결과 | 판정 |
+|---|---|---|
+| .env Git 제외 | 확인 | PASS |
+| Git diff 공백 오류 검사 | 오류 없음 | PASS |
+| 주요 비밀값 패턴 검사 | 발견 없음 | PASS |
+| 개인 브랜치 생성 | 완료 | PASS |
+| Git Commit 및 Push | 완료 | PASS |
+| Pull Request 생성 | 완료 | PASS |
+| Vercel Preview 배포 | Ready | PASS |
+| Preview 배포 SHA | 142b9d5 일치 | PASS |
+| Preview 배포 시간 | 17초 | PASS |
+| Preview Health Check | status=ok | PASS |
+| Preview 법령 MOCK | HTTP 200, 답변 보류 | PASS |
+| Preview 예방 MOCK | HTTP 200, 답변 보류 | PASS |
+| Preview 검색 후보 빈 목록 | 정상 표시 | PASS |
+| Preview 비인증 LIVE 요청 | HTTP 403 | PASS |
+| Preview SAFETY / LAB UI | 정상 표시 | PASS |
+| PR Merge | 완료 | PASS |
+| 로컬 main 동기화 | 완료 | PASS |
+| Production UI 반영 | 정상 표시 | PASS |
+| Production 환경 안전 설정 | 학생 확인 완료 | PASS |
+| Production API 검증 | 학생 확인 완료 | PASS |
+
+### 배포 주소
+
+- Preview: https://ai-agent-advanced-gqwciodnw-kant-01.vercel.app/
+- Production: https://ai-agent-advanced-beryl.vercel.app/
+
+### 최종 판정
+
+본 절의 최종 배포 검증 결과는 이전 절의 배포 관련 NOT_RUN 상태를 갱신한다.
+
+Chapter 01 로컬 구현, 개인 DB 필수 Gate A1~A7, 실제 RAG 실행, LangSmith 추적, 개인화 UI, 회귀 테스트 및 배포 실습을 완료했다.
+
+공식 개발셋 평가는 검수 완료된 평가셋 확보 이후 진행한다.
+
+### 별도 보류 및 후속 과제
+
+- D04, D16 공식 PDF 확보: HOLD
+- 전체 공통 코퍼스 적재: NOT_RUN
+- 공식 개발셋 30문항 평가: HOLD
+- 바이너리 벡터 전송 성능 실험: NOT_RUN
+- 실제 서비스 성능 최적화: NOT_RUN
+
+실행 성공, 검색 품질, 답변 정확도 및 성능 개선은 서로 다른 검증 항목으로 관리한다.

@@ -417,7 +417,6 @@ SQL 단위 실험의 개선 수치를 전체 RAG 성능 개선으로 과장하�
 - 공식 개발셋 기반 정확도 및 검색 품질 평가 HOLD
 - 실제 서비스 코드의 검색 성능 최적화 미실행
 - Agent·PDF 등록·CRUD 실제 UI 실행 검증 미실행
-- Vercel Preview 배포 및 검증 예정
 
 ## 11. 다음 Chapter 개선 방향
 
@@ -431,18 +430,40 @@ SQL 단위 실험의 개선 수치를 전체 RAG 성능 개선으로 과장하�
 
 ## 12. 배포 및 재현 정보
 
-| 항목 | 상태 |
+| 항목 | 실제 결과 |
 |---|---|
 | 최종 로컬 검증 | PASS |
-| Preview URL | NOT_RUN |
-| 최종 Commit SHA | NOT_RUN |
-| 개인 PR | NOT_RUN |
-| Vercel Preview health | NOT_RUN |
-| Vercel Preview MOCK | NOT_RUN |
-| Vercel Preview UI | NOT_RUN |
+| 개인 브랜치 | chapter01/sangjae-safety-rag |
+| GitHub Pull Request | 생성 및 Merge 완료 |
+| Preview 검증 대상 SHA | 142b9d5 |
+| Vercel Preview | Ready |
+| Preview 배포 소요 시간 | 17초 |
+| Preview Health Check | PASS |
+| Preview MOCK 법령·예방 질문 | HTTP 200 |
+| Preview 비인증 LIVE 요청 | HTTP 403 |
+| Preview 개인화 UI | PASS |
+| main 브랜치 병합 | 완료 |
+| 로컬 main 동기화 | 완료 |
+| Production UI 반영 | PASS |
+| Production 환경 안전 설정 | 학생 확인 완료 |
+| Production API 검증 | 학생 확인 완료 |
+
+### 배포 주소
+
+- GitHub: https://github.com/sangjae-lee97/ai-agent-advanced
+- Preview: https://ai-agent-advanced-gqwciodnw-kant-01.vercel.app/
+- Production: https://ai-agent-advanced-beryl.vercel.app/
+
+### 최종 실습 결과
+
+개인 브랜치에서 구현 및 검증을 수행하고 Pull Request를 생성했다. Vercel Preview의 실제 UI, Health Check, MOCK 질의응답 및 비인증 LIVE 차단을 확인한 후 main 브랜치에 병합했다.
+
+Production 배포 이후 개인화 UI 반영 및 로컬 저장소 동기화를 완료했다.
+
+Chapter 01의 구현·회귀 검증·배포 실습을 완료했다.
+
+단, D04·D16 공식 PDF 확보와 강사 검수 개발셋 평가를 별도 후속 과제로 남긴다.
 
 상세 실험 기록: `reports/chapter01/baseline_evaluation.md`
 
-공개 저장소에는 API Key, 인증 토큰, DB 비밀번호, 원본 PDF, 보호된 Trace URL 및 민감한 문서 내용을 포함하지 않는다.
-
-공개 Preview에서는 LIVE 및 외부 Trace 전송을 비활성화한다.
+공개 배포 환경에서는 LIVE 및 외부 Trace 전송을 비활성화하고 비밀키, 인증 토큰, DB 비밀번호, 원본 PDF 및 보호된 Trace URL을 공개하지 않는다.
