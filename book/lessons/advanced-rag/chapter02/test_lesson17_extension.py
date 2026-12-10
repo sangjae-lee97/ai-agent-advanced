@@ -5,10 +5,10 @@ import tempfile
 import unittest
 from unittest import mock
 from lesson17_lab import Answer
-from lesson17_extension import EVIDENCE, main, measure, offline, validate_sources
+from lesson17_extension import EVIDENCE, main, measure, offline, validate_sources, synthetic_factual_check
 SECRET = "sk-test-DO-NOT-PRINT-0123456789"
 LIVE_VARS = ("OPENAI_API_KEY", "CHAT_MODEL", "LANGSMITH_API_KEY", "LANGSMITH_PROJECT", "LANGSMITH_TRACING",
-             "LANGCHAIN_TRACING_V2", "LANGSMITH_AGENT_ID", "LANGSMITH_AGENT_ENVIRONMENT", "OPENAI_BASE_URL")
+             "LANGCHAIN_TRACING_V2", "LANGSMITH_AGENT_ID", "LANGSMITH_AGENT_ENVIRONMENT", "OPENAI_BASE_URL", "OPENAI_API_BASE", "LANGSMITH_ENDPOINT")
 def run_cli(*argv):
     out = io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
@@ -74,16 +74,18 @@ class PreflightAndLiveGateTests(unittest.TestCase):
         self.assertIn("TRACE: HOLD", out)
     def test_live_factual_check_failure_exits_nonzero(self):
         from langchain_core.runnables import RunnableLambda
+        from langchain_core.messages import AIMessage
         os.environ.update({"OPENAI_API_KEY": SECRET, "CHAT_MODEL": "approved-model"})
         cases = {
             "pass": (Answer(answer="8개", sources=["FALL-01"], abstained=False), 0, "LIVE: PASS"),
+            "sentence": (Answer(answer="안전대의 실제 수량은 8개입니다.", sources=["FALL-01"], abstained=False), 0, "LIVE: PASS"),
             "wrong": (Answer(answer="7개", sources=["FALL-01"], abstained=False), 1, "LIVE: FAIL"),
             "unknown_source": (Answer(answer="8개", sources=["UNKNOWN"], abstained=False), 1, "LIVE: FAIL"),
         }
         for name, (answer, expected_code, marker) in cases.items():
             with self.subTest(name):
                 fake = mock.MagicMock()
-                fake.return_value.with_structured_output.return_value = RunnableLambda(lambda _, a=answer: a)
+                fake.return_value.with_structured_output.return_value = RunnableLambda(lambda _, a=answer: {"parsed": a, "raw": AIMessage(content="", usage_metadata={"input_tokens": 10, "output_tokens": 5, "total_tokens": 15}), "parsing_error": None})
                 with mock.patch("langchain_openai.ChatOpenAI", fake), \
                         mock.patch("socket.socket", side_effect=AssertionError("network used")):
                     code, out = run_cli("live", "--approved")
@@ -91,6 +93,9 @@ class PreflightAndLiveGateTests(unittest.TestCase):
                 self.assertIn(marker, out)
                 self.assertNotIn(SECRET, out)
                 self.assertEqual(fake.call_args.kwargs["max_retries"], 0)
+                self.assertEqual(fake.call_args.kwargs["base_url"], "https://api.openai.com/v1")
+                self.assertIn("usage:", out)
+                self.assertTrue(fake.return_value.with_structured_output.call_args.kwargs["strict"])
 class MeasureTests(unittest.TestCase):
     def test_measure_structure_and_match(self):
         r = measure(delay_ms=0, repeat=2, warmup=1)
@@ -101,5 +106,60 @@ class MeasureTests(unittest.TestCase):
     def test_delay_makes_concurrency_visible(self):
         r = measure(delay_ms=40, repeat=2, warmup=1)
         self.assertGreater(r["modes"]["invoke x3"]["median_ms"], r["modes"]["async x3"]["median_ms"])
+class SyntheticFactualTests(unittest.TestCase):
+    def test_quantity_valid_variants(self):
+        for text in ("8개", "8개입니다.", "안전대 실제 수량은 8개입니다.",
+                     "안전대의 실제 수량은 8 개이다.", "안전대는 8개입니다.", " 8개 "):
+            with self.subTest(text=text):
+                self.assertTrue(synthetic_factual_check(
+                    Answer(answer=text, sources=["FALL-01"], abstained=False)))
+
+    def test_quantity_invalid_variants(self):
+        for text in ("99개", "18개", "8개가 아니다", "8개가 아니라 10개",
+                     "8개 또는 10개", "약 8개", "8명", "8.0개", "-8개",
+                     "8개 미만", "안전대 필요 수량은 8개입니다.", "8개인지 모름",
+                     "10개 중 8개", "8개입니다. 그러나 실제로는 10개", ""):
+            with self.subTest(text=text):
+                self.assertFalse(synthetic_factual_check(
+                    Answer(answer=text, sources=["FALL-01"], abstained=False)))
+
+    def test_quantity_source_and_abstention(self):
+        for answer in (
+            Answer(answer="8개", sources=["UNKNOWN"], abstained=False),
+            Answer(answer="8개", sources=["FALL-01", "UNKNOWN"], abstained=False),
+            Answer(answer="8개", sources=["FALL-01", "FALL-01"], abstained=False),
+            Answer(answer="8개", sources=[], abstained=True),
+        ):
+            with self.subTest(answer=answer):
+                self.assertFalse(synthetic_factual_check(answer))
+
+
+    def test_changed_evidence_id(self):
+        self.assertEqual(offline(evidence={"FALL-02": "합성 수량 8개"}).sources, ["FALL-02"])
+
+
+class EndpointTests(unittest.TestCase):
+    def test_unapproved_model_endpoints(self):
+        for key in ("OPENAI_BASE_URL", "OPENAI_API_BASE"):
+            with self.subTest(key=key), mock.patch.dict(os.environ, {
+                "OPENAI_API_KEY": SECRET, "CHAT_MODEL": "approved-model",
+                key: "https://example.invalid/v1",
+            }, clear=True), mock.patch("lesson17_extension.live") as live:
+                code, out = run_cli("live", "--approved")
+                self.assertEqual(code, 2)
+                self.assertIn("PREFLIGHT HOLD", out)
+                live.assert_not_called()
+
+    def test_unapproved_trace_endpoint(self):
+        with mock.patch.dict(os.environ, {
+            "LANGSMITH_API_KEY": SECRET, "LANGSMITH_PROJECT": "synthetic",
+            "LANGSMITH_TRACING": "true", "LANGSMITH_ENDPOINT": "https://example.invalid",
+        }, clear=True), mock.patch("lesson17_extension.trace") as trace:
+            code, out = run_cli("trace", "--approved")
+            self.assertEqual(code, 2)
+            self.assertIn("PREFLIGHT HOLD", out)
+            trace.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()
