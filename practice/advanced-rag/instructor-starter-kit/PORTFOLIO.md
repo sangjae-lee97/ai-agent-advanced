@@ -584,3 +584,51 @@ B2 자동 정답 검사 FAIL 및 의미적 근거 검증 NOT_RUN
 기록은 유지한다.
 
 이해도 평가와 선택 심화 실습은 별도로 진행한다.
+
+## Chapter 02 심화 — Tool Calling 및 모델 독립성
+
+### 기존 시스템 분석
+
+기존 Agent는 개발자가 설계한 LangGraph 실행 구조를 사용한다.
+Planner, Retrieval, Evidence, Verification은 규칙 기반으로
+동작하며 Answer Agent에서만 LLM을 사용한다.
+
+기존 Tools, ROLE_TOOLS, Pydantic 인자 스키마 및 Harness의
+실행 제한 기능을 확인하고 재사용했다.
+
+### 신규 구현
+
+- agentic/tool_adapter.py
+- tests/test_tool_adapter.py
+
+서로 다른 모델의 원시 도구 호출 출력을 ToolRequest로 변환한다.
+
+모델이 요청한 도구의 등록 여부, 역할별 실행 권한,
+인자 자료형, 호출 한도를 검증한 후 기존 Tools.call을 실행한다.
+
+### 검증 결과
+
+| 항목 | 결과 |
+|---|---|
+| 모델 출력 계약 변환 | PASS |
+| 비정상 JSON 인자 거부 | PASS |
+| 중복 호출 ID 거부 | PASS |
+| 엄격한 자료형 검사 | PASS |
+| 미등록 도구 차단 | PASS |
+| 역할별 권한 검사 | PASS |
+| Harness 호출 제한 | PASS |
+| ChatOpenAI bind_tools SDK 검증 | PASS |
+| ToolMessage 호출 ID 연결 | PASS |
+| 신규 단위 테스트 | 21/21 PASS |
+| 전체 Backend 회귀 | 452 passed in 18.24s |
+| 외부 모델 API 호출 | 0 |
+| DB 쓰기 | 0 |
+
+실제 SDK 검증에서는 MockTransport를 사용했다.
+
+기존 운영 Agent의 실행 경로는 변경하지 않았다.
+실제 LLM의 자율적 도구 선택 및 Tool Calling 반복 루프,
+개인 PostgreSQL 기반 MCP LIVE 연결은 후속 검증 대상이다.
+
+기존 Harness 및 Tools를 재사용하는 어댑터를 확보했으며
+향후 Agent 통합 실습에서 활용한다.
