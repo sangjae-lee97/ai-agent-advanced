@@ -400,3 +400,66 @@ Planner, Retrieval, Evidence, Verification은 규칙 기반으로
 
 기존 Harness 및 Tools를 재사용하는 어댑터를 확보했으며
 향후 Agent 통합 실습에서 활용한다.
+
+## Chapter 02 - Local CLI and Online API Execution Policy
+
+### Existing entrypoints
+
+Local CLI:
+- scripts/ingest.py
+- scripts/batch_ingest.py
+- scripts/eval_parsers.py
+
+Online service:
+- api/index.py
+- src.jsx
+- vercel.json
+
+Reuse existing modules rather than creating duplicate pipelines.
+
+### Runtime policy
+
+| Policy | Local CLI | Online API |
+|---|---|---|
+| Execution | Sequential, batch, async | Invoke |
+| Workload | Ingestion, evaluation, experiments | Individual queries |
+| Concurrency | Initial proposed limit 2 | Requires load testing |
+| Model calls | Explicit approval | MOCK only currently |
+| Database | Personal PostgreSQL | LIVE connection not verified |
+| Tracing | Approved execution only | Disabled |
+| Automatic model retries | Disabled by default | Disabled by default |
+| Secrets | Local .env | Server environment |
+
+Vercel configuration specifies maxDuration=120.
+This is a platform function setting, not a measured response time.
+
+### Measurement evidence
+
+B3 synthetic I/O delay of 50ms, three inputs:
+
+- Invoke median: 152.27ms
+- Batch median: 104.12ms
+- Async median: 64.10ms
+
+At zero synthetic delay, sequential invocation was fastest.
+
+Do not generalize synthetic measurements to actual provider performance.
+
+### Integration constraints
+
+The target architecture shares retrieval, LCEL, validation,
+observability and tool contracts across execution environments.
+
+Full shared-core integration is not yet verified.
+
+The tool adapter is locally verified but not connected to the
+operational Agent execution path.
+
+The inherited Agent and MCP LIVE backends require personal
+PostgreSQL integration before activation.
+
+Do not expose local ingestion or administrative operations
+through public endpoints without separate authorization and validation.
+
+This exercise establishes the execution policy.
+No new runtime functionality or external calls were introduced.
