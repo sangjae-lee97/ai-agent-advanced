@@ -118,7 +118,7 @@ export default function CrudPanel() {
   async function deleteItem(id) {
     if (!token.trim() || busy) return;
 
-    if (!window.confirm(`Delete item ${id}?`)) return;
+    if (!window.confirm(`레코드 ${id}을(를) 삭제할까요?`)) return;
 
     setBusy(true);
     setResult(null);
@@ -150,216 +150,42 @@ export default function CrudPanel() {
   }
 
   return (
-    <section style={{
-      marginTop: 32,
-      borderTop: '1px solid #ddd',
-      paddingTop: 16
-    }}>
-
-      <h2>Supabase CRUD Test</h2>
-
-      <p>
-        Manage data in your personal database schema.
-      </p>
-
-      <p>CRUD API Token</p>
-
-      <input
-        type="password"
-        autoComplete="off"
-        placeholder="Enter your CRUD token"
-        value={token}
-        onChange={changeToken}
-        disabled={busy}
-        style={{
-          width: '100%',
-          padding: 8,
-          boxSizing: 'border-box'
-        }}
-      />
-
-      <form onSubmit={submit}>
-
-        <p>
-          {editingId === null
-            ? 'Content'
-            : `Editing item ${editingId}`}
-        </p>
-
-        <textarea
-          required
-          maxLength={1000}
-          rows={4}
-          placeholder="Enter test data"
-          value={content}
-          disabled={busy}
-          onChange={(e) => setContent(e.target.value)}
-          style={{
-            width: '100%',
-            boxSizing: 'border-box'
-          }}
-        />
-
-        <p style={{
-          display: 'flex',
-          gap: 8,
-          flexWrap: 'wrap'
-        }}>
-
-          <button
-            disabled={
-              busy ||
-              !token.trim() ||
-              !content.trim()
-            }
-          >
-            {busy
-              ? 'Processing...'
-              : editingId === null
-                ? 'INSERT'
-                : 'UPDATE'}
-          </button>
-
-          {editingId !== null && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={cancelEdit}
-            >
-              CANCEL
-            </button>
-          )}
-
-          <button
-            type="button"
-            disabled={busy || !token.trim()}
-            onClick={refresh}
-          >
-            REFRESH
-          </button>
-
-        </p>
-      </form>
-
-      {/* Mutation result */}
-      {result && (
-        <section>
-
-          <p role="status" style={{
-            fontWeight: 600,
-            color: result.ok ? '#14532d' : '#991b1b'
-          }}>
-            {result.body?.operation ?? 'CRUD'}
-            {result.ok ? ' PASS' : ' FAIL'}
-            {' - HTTP '}
-            {result.status ?? 'Network Error'}
-          </p>
-
-          <pre style={{
-            whiteSpace: 'pre-wrap',
-            overflowWrap: 'anywhere',
-            background: '#f5f5f5',
-            padding: 12
-          }}>
-            {JSON.stringify(result.body, null, 2)}
-          </pre>
-
-        </section>
-      )}
-
-      {/* READ result */}
-      {listResult && (
-        <p role="status" style={{
-          color: listResult.ok ? '#14532d' : '#991b1b'
-        }}>
-          {listResult.ok
-            ? `READ PASS - HTTP ${listResult.status}`
-            : `READ FAIL - ${listResult.status ?? 'Network Error'}`}
-        </p>
-      )}
-
-      {listResult && !listResult.ok && (
-        <p>{listResult.body?.detail}</p>
-      )}
-
-      <h3>Stored Data</h3>
-
-      <p>Showing up to 100 latest records.</p>
-
-      {items.length === 0 ? (
-        <p>No data displayed. Click REFRESH.</p>
-      ) : (
-        <div style={{ overflowX: 'auto' }}>
-
-          <table style={{
-            width: '100%',
-            borderCollapse: 'collapse'
-          }}>
-
-            <thead>
-              <tr style={{ background: '#f5f5f5' }}>
-                <th style={{ padding: 8 }}>ID</th>
-                <th style={{ padding: 8 }}>Content</th>
-                <th style={{ padding: 8 }}>Created At</th>
-                <th style={{ padding: 8 }}>Actions</th>
-              </tr>
-            </thead>
-
-            <tbody>
-
-              {items.map((item) => (
-                <tr key={item.id} style={{
-                  borderBottom: '1px solid #ddd'
-                }}>
-
-                  <td style={{ padding: 8 }}>
-                    {item.id}
-                  </td>
-
-                  <td style={{
-                    padding: 8,
-                    whiteSpace: 'pre-wrap',
-                    overflowWrap: 'anywhere'
-                  }}>
-                    {item.content}
-                  </td>
-
-                  <td style={{
-                    padding: 8,
-                    fontSize: 12
-                  }}>
-                    {new Date(item.created_at).toLocaleString()}
-                  </td>
-
-                  <td style={{ padding: 8 }}>
-
-                    <button
-                      disabled={busy || !token.trim()}
-                      onClick={() => editItem(item)}
-                    >
-                      EDIT
-                    </button>
-
-                    {' '}
-
-                    <button
-                      disabled={busy || !token.trim()}
-                      onClick={() => deleteItem(item.id)}
-                      style={{ color: '#991b1b' }}
-                    >
-                      DELETE
-                    </button>
-
-                  </td>
-
-                </tr>
-              ))}
-
-            </tbody>
-          </table>
-        </div>
-      )}
-
-    </section>
+    <div className="tool-layout data-layout">
+      <section className="tool-card">
+        <h2>{editingId === null ? '레코드 작성' : '레코드 편집'}</h2>
+        <form className="stack-form" onSubmit={submit}>
+          <label className="stack-field">CRUD API 토큰
+            <input type="password" autoComplete="off" placeholder="인증 토큰 입력" value={token} onChange={changeToken} disabled={busy} />
+          </label>
+          <label className="stack-field">{editingId === null ? '내용' : `편집 중 · ${editingId}`}
+            <textarea required maxLength={1000} rows={4} placeholder="저장할 내용을 입력하세요." value={content} disabled={busy} onChange={(e) => setContent(e.target.value)} />
+          </label>
+          <div className="tool-actions">
+            <small>{content.length} / 1000</small>
+            {editingId !== null && <button type="button" disabled={busy} onClick={cancelEdit}>편집 취소</button>}
+            <button disabled={busy || !token.trim() || !content.trim()}>{busy ? '처리 중' : editingId === null ? '레코드 등록' : '변경 저장'}</button>
+          </div>
+        </form>
+        {result && <div><p role="status">{result.body?.operation ?? 'CRUD'} · {result.ok ? '성공' : '오류'} · {result.status ?? '네트워크 오류'}</p><pre>{JSON.stringify(result.body, null, 2)}</pre></div>}
+      </section>
+      <section className="tool-card">
+        <div className="panel-heading"><h2>저장된 레코드</h2><button type="button" disabled={busy || !token.trim()} onClick={refresh}>새로고침</button></div>
+        <p className="muted">최신 레코드부터 최대 100개까지 표시합니다.</p>
+        {listResult && <p role="status">{listResult.ok ? '조회 성공' : '조회 오류'} · {listResult.status ?? '네트워크 오류'}{listResult.ok && ` · ${items.length}개`}</p>}
+        {listResult && !listResult.ok && <p role="alert">{listResult.body?.detail}</p>}
+        {items.length > 0 ? (
+          <div className="record-table"><table>
+            <thead><tr><th>ID</th><th>내용</th><th>생성 시각</th><th>작업</th></tr></thead>
+            <tbody>{items.map(item => <tr key={item.id}>
+              <td>{item.id}</td><td className="record-content">{item.content}</td><td>{new Date(item.created_at).toLocaleString()}</td>
+              <td><div className="record-actions"><button type="button" disabled={busy || !token.trim()} onClick={() => editItem(item)}>편집</button><button className="delete-action" type="button" disabled={busy || !token.trim()} onClick={() => deleteItem(item.id)}>삭제</button></div></td>
+            </tr>)}</tbody>
+          </table></div>
+        ) : (!listResult || listResult.ok) && <div className="empty-state">
+          <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 10v10"/></svg>
+          <strong>{listResult ? '저장된 레코드가 없습니다' : '목록 조회 대기 중'}</strong><span>{listResult ? '작성한 레코드를 등록하면 이곳에 표시됩니다.' : 'CRUD API 토큰을 입력하고 새로고침을 누르세요.'}</span>
+        </div>}
+      </section>
+    </div>
   );
 }
