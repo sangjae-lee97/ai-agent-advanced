@@ -321,3 +321,12 @@ through public endpoints without separate authorization and validation.
 
 This exercise establishes the execution policy.
 No new runtime functionality or external calls were introduced.
+
+## Chapter 02 - Tutor PR 68/69 selective integration (2026-12-10)
+
+- Upstream: https://github.com/GilbertMoon/ai-agent-practice/pull/68 and https://github.com/GilbertMoon/ai-agent-practice/pull/69.
+- Adopted the conservative synthetic quantity evaluator, strict JSON schema/raw response parsing, usage reporting, endpoint allowlists, and regression cases.
+- Retained local B3 synthetic delay, warm-up, repetitions, median/min/max and CLI options; retained separate B4 trace policy and existing APAC Agent observability. No production application modules changed.
+- Historical B2 LIVE result remains FAIL under the original exact-string contract (exit 1). The recorded answer “안전대의 실제 수량은 8개입니다.” matches the revised quantity pattern; the previously verified source/abstention contract also matches. This is retrospective evaluation of an existing response, not a new LIVE execution. General semantic grounding remains NOT_RUN.
+- Added offline GitHub Actions regression on main pushes, PRs and manual dispatch. Initial run: https://github.com/sangjae-lee97/ai-agent-advanced/actions/runs/48495231140 (started; final result not yet verified at recording time).
+- No new external model calls or DB writes. Production remains MOCK. Latest full backend baseline remains 452/452; rerun after future application changes.
