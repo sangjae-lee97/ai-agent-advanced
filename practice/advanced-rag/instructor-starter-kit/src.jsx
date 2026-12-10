@@ -367,6 +367,165 @@ function SearchCandidates({ sources }) {
   );
 }
 
+
+// Chapter 02: distinguish citation membership from semantic grounding.
+function ValidationPanel({ validation, abstained }) {
+  if (!validation || typeof validation !== 'object') return null;
+
+  const checks = [
+    ['스키마 검증', validation.schema],
+    ['출처 ID 검증', validation.citation_membership],
+    ['보류 계약', validation.abstention_contract],
+    ['의미적 근거 검증', validation.semantic_grounding],
+  ];
+
+  const statusClass = (value) =>
+    value === 'PASS' ? 'pass' :
+    value === 'FAIL' ? 'fail' : 'pending';
+
+  return (
+    <section className="ch02-section" aria-label="응답 검증">
+      <div className="ch02-heading">
+        <h3>응답 검증</h3>
+        {validation.output_mode && (
+          <span className="ch02-mode">
+            {validation.output_mode === 'structured'
+              ? 'STRUCTURED' : validation.output_mode}
+          </span>
+        )}
+      </div>
+
+      <div className="ch02-validation-grid">
+        {checks.map(([label, value]) => (
+          <div className="ch02-check" key={label}>
+            <span>{label}</span>
+            <strong data-status={statusClass(value)}>
+              {value ?? 'NOT_RUN'}
+            </strong>
+          </div>
+        ))}
+      </div>
+
+      {abstained === true && (
+        <p className="ch02-notice" role="note">
+          근거 부족으로 답변을 보류했습니다.
+        </p>
+      )}
+
+      <p className="muted">
+        출처 ID 일치와 답변의 의미적 정확성은 별개의 검증입니다.
+      </p>
+    </section>
+  );
+}
+
+
+function CitationSources({ citations, validation }) {
+  if (!Array.isArray(citations)) return null;
+
+  return (
+    <section className="ch02-section" aria-label="인용 출처">
+      <div className="ch02-heading">
+        <h3>인용 출처 ({citations.length}개)</h3>
+      </div>
+
+      {citations.length === 0 ? (
+        <p className="muted">
+          표시할 인용 출처가 없습니다.
+        </p>
+      ) : (
+        <ul className="ch02-citation-list">
+          {citations.map((citation, i) => (
+            <li key={`${citation.id ?? 'citation'}-${i}`}>
+              <span className="ch02-source-icon">
+                <NavIcon id="documents" />
+              </span>
+
+              <div className="ch02-source-content">
+                <strong>
+                  {citation.source ?? '문서명 미제공'}
+                </strong>
+
+                <span>
+                  PDF 페이지: {citation.page ?? '미제공'}
+                </span>
+
+                {citation.id && (
+                  <details className="ch02-source-id">
+                    <summary>청크 ID</summary>
+                    <code>{citation.id}</code>
+                  </details>
+                )}
+              </div>
+
+              {validation?.citation_membership === 'PASS' && (
+                <span className="ch02-citation-state">
+                  ID 일치
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <p className="muted">
+        모델이 반환한 인용 출처입니다.
+        원본 PDF 링크나 의미 검증 결과를 의미하지 않습니다.
+      </p>
+    </section>
+  );
+}
+
+
+function ExecutionDetails({ data }) {
+  const usage = data?.usage;
+
+  if (!usage || typeof usage !== 'object') return null;
+
+  const items = [
+    ['실행 모드', data.mode],
+    ['질문 분류', data.route],
+    ['출력 방식',
+      data.validation?.output_mode ??
+      (data.mode === 'LIVE' ? 'text' : null)],
+    ['검색 Backend', usage.retrieval?.backend],
+    ['임베딩 호출', usage.embedding_calls],
+    ['LLM 호출', usage.llm_calls],
+    ['입력 토큰', usage.input_tokens],
+    ['출력 토큰', usage.output_tokens],
+    ['Reasoning 토큰', usage.reasoning_tokens],
+    ['종료 사유', usage.finish_reason],
+  ].filter(([, value]) =>
+    value !== null && value !== undefined
+  );
+
+  return (
+    <section className="ch02-section" aria-label="실행 정보">
+      <h3>실행 정보</h3>
+
+      <dl className="ch02-execution-grid">
+        {items.map(([label, value]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>
+              {typeof value === 'number'
+                ? value.toLocaleString('ko-KR')
+                : String(value)}
+            </dd>
+          </div>
+        ))}
+      </dl>
+
+      {usage.truncated === true && (
+        <p className="ch02-warning" role="alert">
+          모델 응답이 잘렸습니다.
+        </p>
+      )}
+    </section>
+  );
+}
+
+
 function App() {
   const [question, setQuestion] = useState('');
   const [live, setLive] = useState(false);
@@ -396,7 +555,7 @@ function App() {
         <nav aria-label="주 메뉴">{navigation.map(([id, label, number, en]) => (
           <button key={id} className={'nav-item ' + (active === id ? 'selected' : '')} aria-current={active === id ? 'page' : undefined} title={label} aria-label={label} onClick={() => setActive(id)}><NavIcon id={id}/><span className="nav-copy">{label}<small>{en}</small></span></button>
         ))}</nav>
-        <div className="sidebar-foot"><span>AX · CHAPTER 01</span><p>산업안전 RAG 교육용 파일럿</p></div>
+        <div className="sidebar-foot"><span>AX · CHAPTER 02</span><p>산업안전 RAG 교육용 파일럿</p></div>
       </aside>
       <main className="workspace">
         <div className="topbar"><span>워크스페이스 <span className="slash">/</span> <strong>{navigation.find(n => n[0] === active)?.[1]}</strong></span><span className="workspace-tag">교육용 파일럿</span></div>
@@ -414,7 +573,7 @@ function App() {
         <h2>산업안전 질의응답</h2>
         <span className="mode-label" data-live={live}>{live ? 'LIVE' : 'MOCK'}</span>
       </div>
-      <p className="muted">질문을 입력하면 검색 후보와 응답을 함께 확인할 수 있습니다.</p>
+      <p className="muted">질문을 입력하면 답변, 검색 후보, 인용 출처 및 검증 결과를 확인할 수 있습니다.</p>
       <form onSubmit={ask}>
         <label className="field-label" htmlFor="rag-question">질문</label>
         <textarea id="rag-question" aria-label="산업안전 질문" placeholder="예: 작업 전 안전모를 점검할 때 무엇을 확인해야 하나요?" required maxLength={1000} value={question} onChange={(e) => setQuestion(e.target.value)} style={{ width: '100%' }} />
@@ -446,7 +605,16 @@ function App() {
             <div>
               <h3>답변</h3>
               <MarkdownAnswer text={result.body.answer}/>
+              <ValidationPanel
+                validation={result.body.validation}
+                abstained={result.body.abstained}
+              />
+              <CitationSources
+                citations={result.body.citations}
+                validation={result.body.validation}
+              />
               <SearchCandidates sources={result.body.sources} />
+              <ExecutionDetails data={result.body} />
             </div>
           )}
           {result.body !== null && <details className="raw-response"><summary>API 응답 JSON</summary><pre id="body" style={{ whiteSpace: 'pre-wrap' }}>{JSON.stringify(result.body, null, 2)}</pre></details>}
@@ -455,7 +623,7 @@ function App() {
       </div>
         <aside className="context-card">
           <h2>검색 워크플로</h2>
-          <ol className="pipeline"><li><span>01</span><div><strong>질문 분류</strong><small>규칙 기반 라우팅</small></div></li><li><span>02</span><div><strong>근거 검색</strong><small>PostgreSQL · pgvector</small></div></li><li><span>03</span><div><strong>답변 생성</strong><small>검색 문서 기반 응답</small></div></li></ol>
+          <ol className="pipeline"><li><span>01</span><div><strong>질문 분류</strong><small>규칙 기반 라우팅</small></div></li><li><span>02</span><div><strong>근거 검색</strong><small>PostgreSQL · pgvector</small></div></li><li><span>03</span><div><strong>답변 생성</strong><small>LCEL · 구조화 출력 지원</small></div></li></ol>
           <div className="context-note"><strong>실행 모드 안내</strong><p>MOCK은 외부 모델을 호출하지 않습니다. LIVE는 승인된 로컬 환경에서만 사용하세요.</p></div>
           <h3>최근 응답</h3><dl className="metrics"><div><dt>모드</dt><dd>{result?.body?.mode ?? '—'}</dd></div><div><dt>검색 후보</dt><dd>{Array.isArray(result?.body?.sources) ? result.body.sources.length : '—'}</dd></div><div><dt>임베딩 호출</dt><dd>{result?.body?.usage?.embedding_calls ?? '—'}</dd></div><div><dt>LLM 호출</dt><dd>{result?.body?.usage?.llm_calls ?? '—'}</dd></div></dl>
         </aside>
@@ -463,7 +631,7 @@ function App() {
         <div className="tool-pane" hidden={active !== 'agent'}><AgentPanel /></div>
         <div className="tool-pane" hidden={active !== 'documents'}><DocumentRegistration /></div>
         <div className="tool-pane" hidden={active !== 'data'}><CrudPanel /></div>
-        <footer className="footer">SAFETY / LAB <span>Chapter 01 · Educational prototype</span></footer>
+        <footer className="footer">SAFETY / LAB <span>Chapter 02 · Educational prototype</span></footer>
       </main>
     </div>
   );

@@ -269,3 +269,185 @@ button:disabled { cursor: not-allowed; opacity: .5; }
   .hero:not(.hero-query) .hero-copy p { max-width: 93%; }
   .stack-form { gap: 16px; }
 }
+
+/* Chapter 02 — RAG validation, citations and execution details */
+
+.ch02-section {
+  margin-top: 24px;
+  padding-top: 18px;
+  border-top: 1px solid rgba(54, 94, 76, 0.16);
+}
+
+.ch02-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ch02-heading h3 {
+  margin: 0;
+}
+
+.ch02-mode {
+  display: inline-flex;
+  padding: 5px 9px;
+  border-radius: 6px;
+  background: #E4EBDD;
+  color: #365E4C;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+}
+
+.ch02-validation-grid,
+.ch02-execution-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 14px 0;
+}
+
+.ch02-check {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  border: 1px solid #DFE4D9;
+  border-radius: 10px;
+  background: #F7F8F3;
+}
+
+.ch02-check > span {
+  color: #69796F;
+  font-size: 12px;
+}
+
+.ch02-check strong {
+  font-size: 14px;
+  letter-spacing: 0.04em;
+}
+
+.ch02-check [data-status="pass"] {
+  color: #365E4C;
+}
+
+.ch02-check [data-status="fail"] {
+  color: #991B1B;
+}
+
+.ch02-check [data-status="pending"] {
+  color: #7C8278;
+}
+
+.ch02-citation-list {
+  list-style: none;
+  margin: 14px 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.ch02-citation-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid #DFE4D9;
+  background: #F7F8F3;
+  border-radius: 10px;
+}
+
+.ch02-source-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  background: #E4EBDD;
+  color: #365E4C;
+  border-radius: 8px;
+}
+
+.ch02-source-icon svg {
+  width: 19px;
+  height: 19px;
+}
+
+.ch02-source-content {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ch02-source-content > span {
+  color: #69796F;
+  font-size: 12px;
+}
+
+.ch02-source-id {
+  font-size: 11px;
+  color: #69796F;
+}
+
+.ch02-source-id code {
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding-top: 6px;
+}
+
+.ch02-citation-state {
+  flex-shrink: 0;
+  padding: 4px 7px;
+  border-radius: 5px;
+  font-size: 11px;
+  color: #365E4C;
+  background: #E4EBDD;
+}
+
+.ch02-execution-grid > div {
+  padding: 12px;
+  background: #F5F4ED;
+  border-radius: 8px;
+  min-width: 0;
+}
+
+.ch02-execution-grid dt {
+  font-size: 12px;
+  color: #69796F;
+}
+
+.ch02-execution-grid dd {
+  margin: 5px 0 0;
+  font-weight: 600;
+  color: #203B32;
+  overflow-wrap: anywhere;
+}
+
+.ch02-notice,
+.ch02-warning {
+  padding: 12px;
+  border-radius: 8px;
+  background: #F5F4ED;
+}
+
+.ch02-warning {
+  color: #991B1B;
+}
+
+@media (max-width: 480px) {
+  .ch02-validation-grid,
+  .ch02-execution-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .ch02-citation-list li {
+    flex-wrap: wrap;
+  }
+}

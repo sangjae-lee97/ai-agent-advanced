@@ -467,3 +467,77 @@ Chapter 01의 구현·회귀 검증·배포 실습을 완료했다.
 상세 실험 기록: `reports/chapter01/baseline_evaluation.md`
 
 공개 배포 환경에서는 LIVE 및 외부 Trace 전송을 비활성화하고 비밀키, 인증 토큰, DB 비밀번호, 원본 PDF 및 보호된 Trace URL을 공개하지 않는다.
+
+---
+
+# Chapter 02 — LCEL 및 Structured RAG 통합
+
+## 개발 목표
+
+Chapter 01에서 구축한 SAFETY / LAB을 유지하면서 LangChain 기반
+실행 구조, 출력 검증 및 공통 관측 기능을 누적한다.
+
+## 주요 구현 성과
+
+- 일반 Python 실행 제어와 LCEL 기반 RAG 통합.
+- 서로 다른 모델 원시 출력의 공통 어댑터 구현.
+- Pydantic 기반 구조화 출력 및 출처 계약 검증.
+- 실제 AIMessage의 토큰 사용량과 종료 정보 보존.
+- 검색 후보와 모델 인용 출처를 별도 API 필드로 분리.
+- 기존 PostgreSQL 검색 및 인증 정책 유지.
+- 공통 Observability 모듈을 통한 LangSmith Agent 연동.
+- Frontend 검증 상태, 인용 출처 및 실행 정보 추가.
+
+## 문제 발견 및 개선
+
+초기 자연어 LCEL에서는 실제 모델의 인용 형식이 기존 검사기와
+일치하지 않아 인용 추출에 실패했다.
+
+실제 실패 사례를 회귀 테스트로 추가하고 구조화 출력 방식으로 개선했다.
+
+기존 LangGraph 오류 주입 테스트의 실패는 새로운 실행 진입점으로
+검증 대상을 이전하여 해결했다.
+
+기존 Agent에서 운영 LCEL Trace가 확인되지 않는 문제는 명시적
+Agent 목적지와 공통 Observability 모듈을 통해 해결했다.
+
+## 실제 검증 성과
+
+| 항목 | 결과 |
+|---|---|
+| 기존 Backend 테스트 | 363개 |
+| Chapter 02 신규 Backend 테스트 | 68개 |
+| 최종 Backend 회귀 | 431/431 PASS |
+| 독립 학습 모듈 테스트 | 23/23 PASS |
+| 최종 Frontend Build | 468ms |
+| 실제 PostgreSQL 검색 | 기존 순위 및 유사도 유지 |
+| 실제 Structured RAG | HTTP 200 |
+| Schema 검증 | PASS |
+| 출처 ID 검증 | PASS |
+| 실제 인용 출처 | D18.pdf p.3 |
+| 실제 LangSmith 중첩 Trace | PASS |
+| Frontend MOCK 및 합성 렌더링 | PASS |
+
+## 성능 측정
+
+합성 지연 50ms 조건에서 질문 3건 처리 중앙값은 다음과 같다.
+
+- Invoke: 152.27ms
+- Batch: 104.12ms
+- Async: 64.10ms
+
+합성 지연이 없는 조건에서는 Invoke가 가장 빨랐다.
+실제 SaaS 모델의 성능 우위로 일반화하지 않는다.
+
+## 한계
+
+B2의 실제 모델 연결은 성공했으나 문자열 완전 일치 검사는 실패했다.
+
+출처 ID 일치는 의미적 근거 정확성을 보장하지 않는다.
+
+공식 평가셋 평가와 실제 서비스 성능 최적화는 후속 과제로 남긴다.
+
+상세 기록:
+`book/lessons/advanced-rag/chapter02/validation_sangjae.md`
+
+신규 Vercel 배포 검증은 별도로 기록한다.

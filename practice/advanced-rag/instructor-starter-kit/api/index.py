@@ -8,7 +8,14 @@ from typing import TypedDict
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, field_validator
-from langgraph.graph import StateGraph, START, END
+from api.observability import observe
+from api.rag_chain import (
+    ABSTENTION_ANSWER,
+    build_rag_chain,
+    build_structured_rag_chain,
+    validate_citations,
+    validate_structured_answer,
+)
 
 log = logging.getLogger("instructor_poc")
 
@@ -268,6 +275,15 @@ def build_messages(s: State) -> list:
                "source_materials": materials(s["evidence"])}
     return [("system", HYBRID_SYSTEM), ("human", json.dumps(payload, ensure_ascii=False))]
 
+def rag_output_mode():
+    mode = os.getenv("RAG_OUTPUT_MODE", "text").strip().lower()
+
+    if mode not in ("text", "structured"):
+        raise ValueError("Invalid RAG_OUTPUT_MODE")
+
+    return mode
+
+
 def specialist(s: State):
     if not s["live"] or not s.get("evidence"):
         return {"answer": "검증된 근거가 없어 답변을 보류합니다. 교육용 파일럿입니다."}
@@ -277,7 +293,36 @@ def specialist(s: State):
     sent = dict(prior.get("http_requests") or {})
     model = ChatOpenAI(model=os.environ["CHAT_MODEL"], timeout=LIVE_TIMEOUT_CHAT_S, max_retries=0, max_tokens=chat_max_tokens(),
                        http_client=counted_client(sent, "llm", LIVE_TIMEOUT_CHAT_S))
-    msg = model.invoke(build_messages(s))
+    output_mode = rag_output_mode()
+
+    if output_mode == "structured":
+        chain = build_structured_rag_chain(model)
+    else:
+        chain = build_rag_chain(model, message_text)
+
+    with observe(
+        chapter="02",
+        component="lcel",
+        mode="LIVE",
+        allow_external=(
+            s["live"]
+            and os.getenv("RAG_TRACE_APPROVED") == "1"
+        ),
+    ):
+        parsed = chain.invoke(
+            build_messages(s),
+            config={
+                "run_name": "safety-rag-lcel",
+                "tags": [
+                    "chapter02",
+                    "lcel",
+                    "rag",
+                    output_mode,
+                ],
+            },
+        )
+
+    msg = parsed["message"]
     meta = getattr(msg, "usage_metadata", None) or {}
     rmeta = getattr(msg, "response_metadata", None) or {}
     finish = rmeta.get("finish_reason")
@@ -285,26 +330,42 @@ def specialist(s: State):
     incomplete = rmeta.get("status") == "incomplete"
     reason = (rmeta.get("incomplete_details") or {}).get("reason") if incomplete else None
     details = meta.get("output_token_details") or {}
-    answer = message_text(msg)
+    answer = parsed["answer"]
     usage = {**prior, "llm_calls": 1, "http_requests": sent, "max_output_tokens": chat_max_tokens(),
              "input_tokens": meta.get("input_tokens"), "output_tokens": meta.get("output_tokens"),
              "reasoning_tokens": details.get("reasoning"),
              "finish_reason": finish if isinstance(finish, str) else None,
              "incomplete_reason": reason if isinstance(reason, str) else None,
              "truncated": finish == "length" or incomplete, "empty_answer": not answer.strip()}
-    return {"answer": answer, "usage": usage}
+    result = {
+        "answer": answer,
+        "usage": usage,
+    }
 
-g = StateGraph(State)
-g.add_node("route", route)
-g.add_node("retrieve", retrieve)
-g.add_node("regulation", specialist)
-g.add_node("prevention", specialist)
-g.add_edge(START, "route")
-g.add_edge("route", "retrieve")
-g.add_conditional_edges("retrieve", lambda s: s["route"], {"regulation":"regulation","prevention":"prevention"})
-g.add_edge("regulation", END)
-g.add_edge("prevention", END)
-graph = g.compile()
+    if output_mode == "structured":
+        result.update(
+            validate_structured_answer(
+                parsed["structured"],
+                s["evidence"],
+            )
+        )
+
+    return result
+
+def execute_query(state: State):
+    """Sequential Python control with LCEL answer generation."""
+
+    if state.get("live"):
+        rag_output_mode()
+
+    result = dict(state)
+
+    result.update(route(result))
+    result.update(retrieve(result))
+    result.update(specialist(result))
+
+    return result
+
 
 @app.get("/api/health")
 def health():
@@ -319,7 +380,10 @@ def query(body: Query, authorization: str = Depends(authorization_header)):
         if not take_live_slot():  # checked after authorization, before any provider call
             raise HTTPException(429, "LIVE request limit for this process reached (LIVE_MAX_REQUESTS)")
     try:
-        result = graph.invoke({"question":body.question,"live":body.live}, config={"recursion_limit":8})
+        result = execute_query({
+            "question": body.question,
+            "live": body.live,
+        })
         evidence = result.get("evidence", [])
         out = {"mode":"LIVE" if body.live else "MOCK","route":result["route"],"answer":result["answer"],
                "sources":[{"id":r["id"],"source":r["source"],"page":r["page"],"similarity":r.get("similarity"),
@@ -327,6 +391,34 @@ def query(body: Query, authorization: str = Depends(authorization_header)):
                            **({"material":r.get("material")} if "material" in r else {})}
                           for r in evidence],
                "usage":result.get("usage") or {"embedding_calls":0,"llm_calls":0}}
+        if body.live:
+            if "validation" in result:
+                out.update({
+                    "citations": result["citations"],
+                    "validation": result["validation"],
+                    "abstained": result["abstained"],
+                })
+
+            elif rag_output_mode() == "structured" and not evidence:
+                out.update({
+                    "citations": [],
+                    "abstained": True,
+                    "validation": {
+                        "schema": "NOT_RUN",
+                        "citation_membership": "NOT_RUN",
+                        "semantic_grounding": "NOT_RUN",
+                        "abstention_contract": "PASS",
+                        "output_mode": "structured",
+                        "candidate_count": 0,
+                        "citation_count": 0,
+                    },
+                })
+
+            else:
+                out.update(
+                    validate_citations(result["answer"], evidence)
+                )
+
         if any("material" in r for r in evidence):  # hybrid: tell the user what kind of material the answer rests on
             from scripts.evidence import materials
             out["materials"] = materials(evidence)

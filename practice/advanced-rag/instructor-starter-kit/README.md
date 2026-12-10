@@ -30,3 +30,45 @@ npm run dev
 `http://127.0.0.1:8000/api/health`에서 API를 확인합니다. Vite는 `/api`를 로컬 API로 전달합니다. Chapter 01 fixture는 해당 장 폴더에서 `python fixture_rag.py --evaluate`로 실행합니다. Chapter 09 MCP는 `python lesson24_mcp_client.py`, Chapter 10 API는 해당 폴더에서 `python -m uvicorn lesson25_api:app --host 127.0.0.1 --port 8025`로 실행합니다. 활성화된 Python 3.12 가상환경을 사용하세요.
 
 제공된 데이터는 합성 실습 자료이며 실제 안전 판단에 사용하면 안 됩니다. 실제 PDF, LIVE API, 데이터베이스 쓰기, LangSmith 전송 및 배포는 별도 승인과 설정이 필요합니다. 실제 자격 증명은 저장소에 커밋하지 마세요. `.env.example`은 빈 설정 예시입니다. 의존성 고지와 PDF 파서의 라이선스는 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)를 참고하세요.
+
+## Chapter 02 - LCEL and Structured RAG
+
+Chapter 02 extends the existing SAFETY / LAB service.
+
+- LCEL-based answer generation.
+- Text and structured output modes.
+- Pydantic answer schema validation.
+- Citation membership validation.
+- Retrieval candidates and cited sources are separate.
+- Original model usage metadata is preserved.
+- Shared LangSmith Agent observability.
+- Frontend validation, citation and execution panels.
+- Existing PostgreSQL, CRUD, document and Agent APIs are preserved.
+
+### Configuration
+
+| Variable | Default | Description |
+|---|---|---|
+| RAG_OUTPUT_MODE | text | Select text or structured generation. |
+| RAG_TRACE_APPROVED | 0 | Explicit approval for external RAG tracing. |
+
+Public deployments must keep LIVE and external tracing disabled.
+
+Citation membership validation does not establish semantic grounding.
+
+### Verification
+
+- Backend: 431 tests passed.
+- Chapter 02 standalone labs: 23 tests passed.
+- Frontend production build: PASS.
+- Local PostgreSQL structured RAG: PASS.
+- Existing LangSmith Agent nested LCEL trace: PASS.
+- Frontend structured rendering: synthetic fixture verified.
+
+### Limitations
+
+- B2 exact-match factual check failed despite a semantically correct answer.
+- Semantic grounding is not automatically verified.
+- Full official retrieval evaluation remains on HOLD.
+- Actual model performance gains have not been established.
+- Public deployment verification must be recorded separately.
