@@ -9,6 +9,8 @@ modes
 import argparse
 import asyncio
 import os
+import json
+import re
 import statistics
 import sys
 import time
@@ -34,14 +36,18 @@ def payload(question, evidence):
     return {"question": question, "context": "\n".join(f"{k}: {v}" for k, v in evidence.items())}
 def fixture_model(value):
     # Deliberately deterministic; does not evaluate factual truth.
-    if QUESTION in value.to_messages()[-1].content and "FALL-01:" in value.to_messages()[-1].content:
-        return Answer(answer="8개", sources=["FALL-01"], abstained=False)
+    question, context = value.to_messages()[-1].content.split("\n근거: ", 1)
+    if question == f"질문: {QUESTION}" and context:
+        source = context.split(":", 1)[0]
+        return Answer(answer="8개", sources=[source], abstained=False)
     return Answer(answer="근거 부족으로 보류", sources=[], abstained=True)
 def offline(question=QUESTION, evidence=None):
     evidence = EVIDENCE if evidence is None else evidence
     if not evidence:
         return Answer(answer="근거 부족으로 보류", sources=[], abstained=True)
-    return validate_sources((PROMPT | RunnableLambda(fixture_model)).invoke(payload(question, evidence)), evidence)
+    from langsmith import tracing_context
+    with tracing_context(enabled=False):
+        return validate_sources((PROMPT | RunnableLambda(fixture_model)).invoke(payload(question, evidence)), evidence)
 # ---------- B2/B4: environment loading and preflight (no network) ----------
 def load_env_file(path):
     """Load KEY=VALUE pairs without overriding variables already set in this process."""
@@ -51,7 +57,7 @@ def load_env_file(path):
     if not p.is_file():
         raise SystemExit(f"HOLD: env file not found: {p.name}")
     from dotenv import load_dotenv
-    load_dotenv(p, override=False)
+    load_dotenv(p, override=False, interpolate=False)
     return f"loaded {p.name} (process variables take precedence)"
 def is_set(name):
     return bool(os.environ.get(name, "").strip())
@@ -64,14 +70,21 @@ def preflight(target):
         rows.append(("CHAT_MODEL", model or "MISSING", bool(model)))
         tracing_on = any(os.environ.get(v, "").lower() == "true" for v in TRACING_VARS)
         rows.append(("tracing", "will be forced OFF for this run" if tracing_on else "OFF", True))
-        base = os.environ.get("OPENAI_BASE_URL", "").strip()
-        rows.append(("OPENAI_BASE_URL", "custom (check approval)" if base else "default", True))
+        base_ok = all(not value or value.rstrip("/") == "https://api.openai.com/v1"
+                      for value in (os.getenv("OPENAI_BASE_URL", "").strip(),
+                                    os.getenv("OPENAI_API_BASE", "").strip()))
+        rows.append(("OPENAI_BASE_URL / API_BASE", "approved" if base_ok else "unapproved", base_ok))
     elif target == "trace":
         rows.append(("LANGSMITH_API_KEY", "set (value hidden)" if is_set("LANGSMITH_API_KEY") else "MISSING", is_set("LANGSMITH_API_KEY")))
         project = os.environ.get("LANGSMITH_PROJECT", "").strip()
         rows.append(("LANGSMITH_PROJECT", project or "MISSING", bool(project)))
         on = os.environ.get("LANGSMITH_TRACING", "").lower() == "true"
         rows.append(("LANGSMITH_TRACING", "true" if on else "not true", on))
+        endpoint = os.getenv("LANGSMITH_ENDPOINT", "").strip().rstrip("/")
+        endpoint_ok = endpoint in ("", "https://api.smith.langchain.com",
+                                   "https://eu.api.smith.langchain.com",
+                                   "https://apac.api.smith.langchain.com")
+        rows.append(("LANGSMITH_ENDPOINT", "approved" if endpoint_ok else "unapproved", endpoint_ok))
         agent = is_set("LANGSMITH_AGENT_ID") or is_set("LANGSMITH_AGENT_ENVIRONMENT")
         rows.append(("LANGSMITH_AGENT_*", "set: conflicts with project address" if agent else "not set", not agent))
     else:
@@ -87,24 +100,53 @@ def print_preflight(target, env_note):
 def force_tracing_off():
     for name in TRACING_VARS:
         os.environ[name] = "false"
+def synthetic_factual_check(answer):
+    """Conservative quantity check for this single synthetic B2 question.
+
+    Accept only known affirmative sentence shapes with one quantity and unit.
+    This is not a general semantic or evidence-entailment evaluator.
+    """
+    match = re.fullmatch(
+        r"(?:안전대\s*(?:의\s*)?(?:실제\s*수량\s*(?:은|는|이|가)\s*|(?:는|가)\s*))?"
+        r"([0-9]+)\s*개(?:\s*(?:입니다|이다|다))?[.!]?",
+        answer.answer.strip(),
+    )
+    return (
+        match is not None
+        and match.group(1) == "8"
+        and answer.sources == ["FALL-01"]
+        and answer.abstained is False
+    )
+
 def live():
     """Exactly one Chat Model call: no retry, short timeout, small output cap, synthetic evidence only.
     Returns True only when the synthetic factual check passes; main() then exits 1 on failure."""
     from langchain_openai import ChatOpenAI
-    model = ChatOpenAI(model=os.environ["CHAT_MODEL"], max_retries=0, timeout=20, max_tokens=400)
-    chain = PROMPT | model.with_structured_output(Answer)
-    raw = chain.invoke(payload(QUESTION, EVIDENCE))
-    print("LIVE model API calls attempted=1 (retries=0); DB writes=0; verify usage in the provider console")
+    from langsmith import tracing_context
     try:
-        answer = validate_sources(raw, EVIDENCE)
-    except ValueError as exc:
-        print(f"LIVE: FAIL ({exc})")
+        model = ChatOpenAI(model=os.environ["CHAT_MODEL"], api_key=os.environ["OPENAI_API_KEY"],
+                           base_url="https://api.openai.com/v1", max_retries=0,
+                           timeout=20, max_tokens=400)
+        chain = PROMPT | model.with_structured_output(Answer, method="json_schema",
+                                                       strict=True, include_raw=True)
+        with tracing_context(enabled=False):
+            response = chain.invoke(payload(QUESTION, EVIDENCE))
+        usage = getattr(response.get("raw"), "usage_metadata", None)
+        print("usage:", json.dumps(usage) if usage is not None else "NOT_AVAILABLE")
+        if response.get("parsing_error") is not None or response.get("parsed") is None:
+            print("LIVE: FAIL (parsing error or missing response)")
+            return False
+        answer = validate_sources(Answer.model_validate(response["parsed"]), EVIDENCE)
+        print(answer.model_dump_json())
+        ok = synthetic_factual_check(answer)
+        print("synthetic factual check:", ok)
+        print("LIVE:", "PASS" if ok else "FAIL (synthetic factual check failed; record it, do not retry)")
+        return ok
+    except Exception as exc:
+        print("error_type:", type(exc).__name__)
+        print("LIVE: FAIL")
         return False
-    print(answer.model_dump_json())
-    ok = answer.answer == "8개" and answer.sources == ["FALL-01"] and not answer.abstained
-    print("synthetic factual check:", ok)
-    print("LIVE:", "PASS" if ok else "FAIL (synthetic factual check failed; record it, do not retry)")
-    return ok
+
 def trace():
     from langsmith import Client, tracing_context
     with tracing_context(enabled=True):
