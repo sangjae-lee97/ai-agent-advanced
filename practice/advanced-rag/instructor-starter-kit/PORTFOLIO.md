@@ -541,3 +541,46 @@ B2의 실제 모델 연결은 성공했으나 문자열 완전 일치 검사는 
 `book/lessons/advanced-rag/chapter02/validation_sangjae.md`
 
 신규 Vercel 배포 검증은 별도로 기록한다.
+
+## Chapter 02 최종 Production 배포 검증
+
+- 검증 일자: 2026-12-10
+- 구현 커밋: 3fb84a29bc5b14372fe6995e34dbd79130a176f2
+- 브랜치: main
+- 변경 파일: 20개
+- 추가: 3516줄
+- 삭제: 142줄
+- Vercel 배포 환경: Production
+- 배포 상태: Ready
+- 배포 소요 시간: 24초
+- 서비스 URL: https://ai-agent-advanced-beryl.vercel.app/
+
+| 검증 항목 | 결과 |
+|---|---|
+| GitHub Commit 및 Push | PASS |
+| 배포 대상 SHA 일치 | PASS |
+| Production Ready | PASS |
+| Health Check | PASS |
+| MOCK 법령 regulation | PASS |
+| MOCK 예방 prevention | PASS |
+| 근거 부족 답변 보류 | PASS |
+| 검색 후보 빈 목록 | PASS |
+| MOCK 모델 호출 0회 | PASS |
+| 비인증 LIVE 차단 HTTP 403 | PASS |
+| 신규 UI 반영 | PASS |
+| Production API 회귀 | PASS |
+
+Chapter 02 구현 및 Production 배포 검증을 완료했다.
+
+공개 배포 검증은 MOCK으로 수행했다.
+실제 Vercel-Supabase LIVE 연결은 검증하지 않았다.
+비인증 LIVE 차단은 확인했으나 실제 배포 환경변수
+전체의 설정값을 검증한 것은 아니다.
+
+강의안의 신규 Preview 및 PR 절차 대신 개인 main
+직접 배포 방식을 사용했다. 신규 Preview는 NOT_RUN이다.
+
+B2 자동 정답 검사 FAIL 및 의미적 근거 검증 NOT_RUN
+기록은 유지한다.
+
+이해도 평가와 선택 심화 실습은 별도로 진행한다.
